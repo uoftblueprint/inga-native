@@ -5,7 +5,6 @@ import { MOCK_PROJECTS, mockSitesFor } from "@/mocks/farms";
 
 /** true: screens use the sample data in mocks/farms.ts instead of the server.
  *  Set to false once Olivia's village change is live. */
-// TODO: PLEASE REMMEBER TO CHANGEEE
 const USE_MOCK_DATA = true;
 
 // active programmes only from API

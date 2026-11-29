@@ -26,8 +26,7 @@ class ProjectSiteListView(ListAPIView):  # this returns farms
 
         # IMPORTANT: select_related("region") fixes the N+1 query problem!
         return (
-            Site.objects.filter(project_id=project_id)
+            Site.objects.filter(project_id=project_id, active=True)
             .select_related("region")
             .order_by("name")
         )
-
