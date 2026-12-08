@@ -95,13 +95,16 @@ class Command(BaseCommand):
         villages = {}
         for region_name, names in VILLAGES.items():
             for name in names:
-                village, _ = Village.objects.get_or_create(region=regions[region_name], name=name)
+                village, _ = Village.objects.get_or_create(
+                    region=regions[region_name], name__iexact=name, defaults={"name": name}
+                )
                 villages[(region_name, name)] = village
 
         # 3. Supply items
         for name, category, unit, active in SUPPLY_ITEMS:
             SupplyItem.objects.get_or_create(
-                name=name, defaults={"category": category, "unit": unit, "active": active}
+                name__iexact=name,
+                defaults={"name": name, "category": category, "unit": unit, "active": active},
             )
 
         # 4. Projects, and 5. Sites / Farms inside each one

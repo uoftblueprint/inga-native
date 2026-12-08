@@ -76,6 +76,20 @@ class Village(StandardModel):
             ),
         ]
 
+    def clean(self):
+        super().clean()
+        # Moving a village to another region would leave its farms in the old region.
+        if self.pk and self.region_id:
+            old_region_id = Village.objects.filter(pk=self.pk).values_list("region_id", flat=True).first()
+            if (
+                old_region_id is not None
+                and old_region_id != self.region_id
+                and self.sites.exists()
+            ):
+                raise ValidationError(
+                    {"region": "This village has linked farms, so its region cannot be changed."}
+                )
+
     def __str__(self):
         return f"{self.name} ({self.region})"
 
