@@ -114,6 +114,24 @@ def test_sites_only_from_requested_project(auth_client, test_data):
 
     assert "Other Farm" not in [s["name"] for s in res.json()]
 
+@pytest.mark.django_db
+def test_sites_excludes_inactive_farms(auth_client, test_data):
+    """An inactive farm must not be offered, even inside an active programme."""
+    # A third farm in the same active programme, but switched off
+    Site.objects.create(
+        project=test_data["active"],
+        region=test_data["region"],
+        name="Retired Farm",
+        active=False,
+    )
+
+    res = auth_client.get(f"/api/projects/{test_data['active'].id}/sites/")
+    assert res.status_code == 200
+
+    names = [s["name"] for s in res.json()]
+    # The inactive farm is left out, and the two active farms are still there
+    assert names == ["Farm 1", "Farm 2"]
+
 # @pytest.mark.django_db
 # def test_unknown_project_returns_empty_list(auth_client):
 #     """The doc's view filters farms by id without looking the project up,

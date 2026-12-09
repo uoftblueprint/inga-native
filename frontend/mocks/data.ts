@@ -47,4 +47,4 @@ export const SITES: Site[] = [
   { id: 3, project: 2, name: 'Site 3' },
   { id: 4, project: 3, name: 'Site 4' },
   { id: 5, project: 1, name: 'Site 5' },
-].map((site) => ({ ...site, region: REGION, address: '', description: '' }));
+].map((site) => ({ ...site, region: REGION, village: null, address: '', description: '' }));
