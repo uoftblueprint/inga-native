@@ -1,5 +1,5 @@
 /** @jest-environment node */
-jest.mock("expo-sqlite", () => ({})); // db.ts imports it; tests never use it
+// jest.mock("expo-sqlite", () => ({})); // db.ts imports it; tests never use it
 
 import fs from "fs";
 import os from "os";
