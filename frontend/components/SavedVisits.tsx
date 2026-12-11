@@ -20,6 +20,8 @@ function SavedVisits({username}: { username: string | null }) {
   const [failed, setFailed] = useState<VisitCardInfo[]>([]);
   const [completed, setCompleted] = useState<VisitCardInfo[]>([]);
   const [tab, setTab] = useState<Tab>("pending");
+  const [serverError, setServerError] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
   const queuedLoadId = useRef(0);
   const completedLoadId = useRef(0);
@@ -107,6 +109,7 @@ function SavedVisits({username}: { username: string | null }) {
     // Only on the server: skipped if the server can't be reached.
     let submissions: SubmissionBody[] = [];
     const siteById = new Map<number, Site>();
+    let serverFailed = false;
     try {
       submissions = await getSubmissions();
       const siteIds = [...new Set(submissions.map((s) => s.site))];
@@ -116,12 +119,14 @@ function SavedVisits({username}: { username: string | null }) {
       }
     } catch (error) {
       console.warn("Couldn't load submissions from the server", error);
+      serverFailed = true;
     }
 
     const result = mergeCompleted(sentOnPhone, submissions, siteById);
 
     if (id !== completedLoadId.current) return; // a newer load has started
     setCompleted(result);
+    setServerError(serverFailed);
   }, [username]);
 
 
@@ -131,6 +136,15 @@ function SavedVisits({username}: { username: string | null }) {
       loadCompleted();
     }, [loadQueued, loadCompleted])
   );
+
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await Promise.all([loadQueued(), loadCompleted()]);
+    } finally {
+      setRefreshing(false);
+    }
+  }, [loadQueued, loadCompleted]);
 
   function handleTabChange(next: Tab) {
     if (next === tab) {
@@ -150,6 +164,8 @@ function SavedVisits({username}: { username: string | null }) {
       {
         tab === "pending" ? (
           <FlatList
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
             style={styles.list}
             contentContainerStyle={styles.contentContainer}
             data={pending}
@@ -168,6 +184,8 @@ function SavedVisits({username}: { username: string | null }) {
           />
         ) : (
           <FlatList
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
             style={styles.list}
             contentContainerStyle={styles.contentContainer}
             data={completed}
@@ -176,6 +194,20 @@ function SavedVisits({username}: { username: string | null }) {
               <VisitCard visit={item}/>
             )}
             ItemSeparatorComponent={() => (<Separator/>)}
+            ListHeaderComponent={
+              serverError ? (
+                <View style={styles.notice}>
+                  <Text style={styles.noticeTitle}>Couldn't load visits from the server.</Text>
+                  <Text>
+                    {completed.length > 0
+                      ? "Visits sent from this phone are still shown below. "
+                      : ""}
+                    Check your connection and try again.
+                  </Text>
+                  <Button title="Try again" onPress={loadCompleted} />
+                </View>
+              ) : undefined
+            }
             ListEmptyComponent={
               <View style={styles.noItems}>
                 <Text>No completed visits found.</Text>
@@ -210,6 +242,16 @@ const styles = StyleSheet.create({
   contentContainer: {
     flexGrow: 1,
   },
+  notice: {
+    padding: 12,
+    borderRadius: 8,
+    backgroundColor: "#fdecea",
+    gap: 4,
+    marginBottom: 8,
+  },
+  noticeTitle: {
+    fontWeight: "600",
+  },
   noItems: {
     flex: 1,
     justifyContent: "center",
@@ -225,4 +267,5 @@ const styles = StyleSheet.create({
   label: {
     fontWeight: 600,
   },
+
 });
