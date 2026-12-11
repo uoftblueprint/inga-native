@@ -47,8 +47,8 @@ function SavedVisits({username}: { username: string | null }) {
         id: 1,
         project: 1,
         region: { id: 1, name: "La Ceiba", latitude: null, longitude: null },
-        name: "Finca El Naranjo",
-        address: "Aldea El Naranjo, La Ceiba",
+        name: "Finca Agroforestal Comunitaria Santa María de los Ángeles del Río Cangrejal",
+        address: "Aldea San Juan de Dios, Caserío El Porvenir, kilómetro 14 carretera a Olanchito, La Ceiba, Atlántida",
         description: "",
       }]);
       const draft = await createDraft(db, username, {

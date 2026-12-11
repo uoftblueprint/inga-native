@@ -74,10 +74,13 @@ const styles = StyleSheet.create({
     width: "100%",
     flexDirection: "row",
     justifyContent: "space-between",
-    alignItems: "center",
+    alignItems: "flex-start",
+    gap: 12,
   },
   statusText: {
+    flexShrink: 0,
     fontWeight: "600",
+    marginTop: 5,
   },
   error: {
     color: "#ff0000",
@@ -86,6 +89,7 @@ const styles = StyleSheet.create({
     color: "#ff790c",
   },
   heading: {
+    flexShrink: 1,
     fontSize: 18,
     fontWeight: "600",
     marginVertical: 3,
