@@ -3,7 +3,7 @@ import {useFocusEffect} from "expo-router";
 import {getSubmissions} from "@/services/submissions";
 import {Button, FlatList, StyleSheet, Text, View} from "react-native";
 import {getDb} from "@/services/db";
-import {enqueueDraft, listQueuedVisits, updateVisitStatus} from "@/services/queue";
+import {enqueueDraft, listQueuedVisits, markVisitCreated, updateVisitStatus} from "@/services/queue";
 import VisitCard, {VisitCardInfo} from "@/components/VisitCard";
 import Separator from "@/components/Separator";
 import {SegmentedButton, Tab} from "@/components/SegmentedButton";
@@ -62,6 +62,7 @@ function SavedVisits({username}: { username: string | null }) {
       const all = await listQueuedVisits(db, username);
       if (all.length % 3 === 1) await updateVisitStatus(db, username, draft.uuid, "sending");
       if (all.length % 3 === 2) await updateVisitStatus(db, username, draft.uuid, "failed", "The server didn't respond.");
+      if (all.length % 3 === 0) await markVisitCreated(db, username, draft.uuid);
       await loadQueued();
     }
   }
@@ -152,10 +153,13 @@ function SavedVisits({username}: { username: string | null }) {
   }, [loadQueued, loadCompleted]);
 
   function handleTabChange(next: Tab) {
-    if (next === tab) {
-      return
+    if (next === tab) return;
+    setTab(next);
+
+    if (next === "pending") {
+      loadQueued();
     } else {
-      setTab(next);
+      loadCompleted();
     }
   }
 
