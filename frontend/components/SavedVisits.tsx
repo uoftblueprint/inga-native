@@ -1,4 +1,5 @@
-import {useCallback, useEffect, useState} from 'react';
+import { useCallback, useRef, useState } from "react";
+import { useFocusEffect } from "expo-router";
 import {getSubmissions} from "@/services/submissions";
 import {Button, FlatList, StyleSheet, Text, View} from "react-native";
 import {getDb} from "@/services/db";
@@ -18,6 +19,9 @@ function SavedVisits({username}: { username: string | null }) {
   const [failed, setFailed] = useState<VisitCardInfo[]>([]);
   const [completed, setCompleted] = useState<VisitCardInfo[]>([]);
   const [tab, setTab] = useState<Tab>("pending");
+
+  const queuedLoadId = useRef(0);
+  const completedLoadId = useRef(0);
 
   // for testing
   async function addVisit() {
@@ -46,10 +50,13 @@ function SavedVisits({username}: { username: string | null }) {
       })
       await saveSupplyItems(db, username, [SEEDS, SAPLINGS])
       await enqueueDraft(db, username, draft.uuid);
+      await loadQueued();
     }
   }
 
   const loadQueued = useCallback(async () => {
+    const id = ++queuedLoadId.current;
+
     if (username === null) {
       setPending([]);
       setFailed([]);
@@ -72,11 +79,14 @@ function SavedVisits({username}: { username: string | null }) {
       Promise.all(queued.map(toCardInfo)),
       Promise.all(failed.map(toCardInfo)),
     ]);
+
+    if (id !== queuedLoadId.current) return; // a newer load has started
     setPending(newPending);
     setFailed(newFailed);
   }, [username]);
 
   const loadCompleted = useCallback(async () => {
+    const id = ++completedLoadId.current;
     const submissions = await getSubmissions();
 
     const siteIds = [...new Set(submissions.map((s) => s.site))];
@@ -99,13 +109,16 @@ function SavedVisits({username}: { username: string | null }) {
     });
 
     result.sort((a,b) => compareDesc(a.recordedAt, b.recordedAt))
+    if (id !== completedLoadId.current) return; // a newer load has started
     setCompleted(result);
   }, []);
 
-  useEffect(() => {
-    loadQueued();
-    loadCompleted();
-  }, [loadQueued, loadCompleted]);
+  useFocusEffect(
+    useCallback(() => {
+      loadQueued();
+      loadCompleted();
+    }, [loadQueued, loadCompleted])
+  );
 
   function handleTabChange(next: Tab) {
     if (next === tab) {
