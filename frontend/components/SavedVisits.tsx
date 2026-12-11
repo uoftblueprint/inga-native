@@ -1,5 +1,5 @@
-import { useCallback, useRef, useState } from "react";
-import { useFocusEffect } from "expo-router";
+import {useCallback, useRef, useState} from "react";
+import {useFocusEffect} from "expo-router";
 import {getSubmissions} from "@/services/submissions";
 import {Button, FlatList, StyleSheet, Text, View} from "react-native";
 import {getDb} from "@/services/db";
@@ -9,7 +9,8 @@ import Separator from "@/components/Separator";
 import {SegmentedButton, Tab} from "@/components/SegmentedButton";
 import {getSite} from "@/services/sites";
 import {compareDesc, parseISO} from "date-fns";
-import { toCardInfo } from "@/lib/visitCardInfo";
+import {mergeCompleted, toCardInfo} from "@/lib/visitCardInfo";
+import type {Site, SubmissionBody} from "@/types/form";
 import {createDraft} from "@/services/drafts";
 import {saveSites, saveSupplyItems} from "@/services/catalogue";
 
@@ -93,31 +94,36 @@ function SavedVisits({username}: { username: string | null }) {
 
   const loadCompleted = useCallback(async () => {
     const id = ++completedLoadId.current;
-    const submissions = await getSubmissions();
 
-    const siteIds = [...new Set(submissions.map((s) => s.site))];
-    const sites = await Promise.all(siteIds.map((id) => getSite(id)));
-    const siteById = new Map(sites.map((s) => [s.id, s]));
+    if (username === null) {
+      setCompleted([]);
+      return;
+    }
 
-    const result: VisitCardInfo[] = submissions.flatMap((submission) => {
-      const site = siteById.get(submission.site);
-      if (!site) return [];
+    // Sent from this phone: always available, even if the server isn't.
+    const db = await getDb();
+    const sentOnPhone = await listQueuedVisits(db, username, "sent");
 
-      return [
-        {
-          uuid: submission.uuid,
-          recordedAt: parseISO(submission.created_at),
-          status: "sent" as const,
-          siteName: site.name,
-          address: site.address,
-        },
-      ];
-    });
+    // Only on the server: skipped if the server can't be reached.
+    let submissions: SubmissionBody[] = [];
+    const siteById = new Map<number, Site>();
+    try {
+      submissions = await getSubmissions();
+      const siteIds = [...new Set(submissions.map((s) => s.site))];
+      const results = await Promise.allSettled(siteIds.map((siteId) => getSite(siteId)));
+      for (const r of results) {
+        if (r.status === "fulfilled") siteById.set(r.value.id, r.value);
+      }
+    } catch (error) {
+      console.warn("Couldn't load submissions from the server", error);
+    }
 
-    result.sort((a,b) => compareDesc(a.recordedAt, b.recordedAt))
+    const result = mergeCompleted(sentOnPhone, submissions, siteById);
+
     if (id !== completedLoadId.current) return; // a newer load has started
     setCompleted(result);
-  }, []);
+  }, [username]);
+
 
   useFocusEffect(
     useCallback(() => {
