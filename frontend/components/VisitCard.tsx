@@ -39,7 +39,7 @@ export default function VisitCard(
       <View style={styles.headingContainer}>
         <Text style={styles.heading}>{visit.siteName}</Text>
         {status.label && (
-          <Text style={[styles.statusText, status.tone ? styles[status.tone]: null]}>
+          <Text style={[styles.statusText, status.tone ? styles[status.tone] : null]}>
             {status.label}
           </Text>
         )}

@@ -3,7 +3,7 @@ import {useFocusEffect} from "expo-router";
 import {getSubmissions} from "@/services/submissions";
 import {Button, FlatList, StyleSheet, Text, View} from "react-native";
 import {getDb} from "@/services/db";
-import {enqueueDraft, listQueuedVisits, QueuedVisit} from "@/services/queue";
+import {enqueueDraft, listQueuedVisits, updateVisitStatus} from "@/services/queue";
 import VisitCard, {VisitCardInfo} from "@/components/VisitCard";
 import Separator from "@/components/Separator";
 import {SegmentedButton, Tab} from "@/components/SegmentedButton";
@@ -16,8 +16,6 @@ import {saveSites, saveSupplyItems} from "@/services/catalogue";
 
 function SavedVisits({username}: { username: string | null }) {
   const [pending, setPending] = useState<VisitCardInfo[]>([]);
-  // not shown in UI currently
-  const [failed, setFailed] = useState<VisitCardInfo[]>([]);
   const [completed, setCompleted] = useState<VisitCardInfo[]>([]);
   const [tab, setTab] = useState<Tab>("pending");
   const [serverError, setServerError] = useState(false);
@@ -61,8 +59,23 @@ function SavedVisits({username}: { username: string | null }) {
       })
       await saveSupplyItems(db, username, [SEEDS, SAPLINGS])
       await enqueueDraft(db, username, draft.uuid);
+      const all = await listQueuedVisits(db, username);
+      if (all.length % 3 === 1) await updateVisitStatus(db, username, draft.uuid, "sending");
+      if (all.length % 3 === 2) await updateVisitStatus(db, username, draft.uuid, "failed", "The server didn't respond.");
       await loadQueued();
     }
+  }
+
+  // TEMP (dev only): delete this worker's queued visits and their photos
+  async function clearVisits() {
+    if (username === null) return;
+    const db = await getDb();
+    await db.withExclusiveTransactionAsync(async (txn) => {
+      await txn.runAsync("DELETE FROM queued_photos WHERE worker_id = ?", [username]);
+      await txn.runAsync("DELETE FROM queued_visits WHERE worker_id = ?", [username]);
+    });
+    await loadQueued();
+    await loadCompleted();
   }
 
   const loadQueued = useCallback(async () => {
@@ -70,28 +83,20 @@ function SavedVisits({username}: { username: string | null }) {
 
     if (username === null) {
       setPending([]);
-      setFailed([]);
       return;
     }
 
+    // Everything not yet confirmed as sent: waiting, sending and failed.
     const db = await getDb();
-    const [queued, failed] = await Promise.all([
-      listQueuedVisits(db, username, "queued"),
-      listQueuedVisits(db, username, "failed"),
-    ]);
+    const unsent = await listQueuedVisits(db, username, ["queued", "sending", "failed"]);
 
-    const byMostRecent = (a: QueuedVisit, b: QueuedVisit) =>
-      compareDesc(parseISO(a.request.recorded_at), parseISO(b.request.recorded_at));
-
-    queued.sort(byMostRecent);
-    failed.sort(byMostRecent);
-
-    const newPending = queued.map(toCardInfo);
-    const newFailed = failed.map(toCardInfo);
+    unsent.sort((a, b) =>
+      compareDesc(parseISO(a.request.recorded_at), parseISO(b.request.recorded_at)),
+    );
+    const newPending = unsent.map(toCardInfo);
 
     if (id !== queuedLoadId.current) return; // a newer load has started
     setPending(newPending);
-    setFailed(newFailed);
   }, [username]);
 
   const loadCompleted = useCallback(async () => {
@@ -156,7 +161,9 @@ function SavedVisits({username}: { username: string | null }) {
 
   return (
     <View style={styles.container}>
-      <Button title="add pending visit" onPress={addVisit}></Button>
+      {__DEV__ && <Button title="add pending visit" onPress={addVisit}></Button>}
+      {__DEV__ && <Button title="clear saved visits" onPress={clearVisits} />}
+
       <Text style={styles.title}>Saved visits</Text>
 
       <SegmentedButton value={tab} onChange={handleTabChange}/>
