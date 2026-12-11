@@ -11,7 +11,7 @@ import {getSite} from "@/services/sites";
 import {compareDesc, parseISO} from "date-fns";
 import { toCardInfo } from "@/lib/visitCardInfo";
 import {createDraft} from "@/services/drafts";
-import {saveSupplyItems} from "@/services/catalogue";
+import {saveSites, saveSupplyItems} from "@/services/catalogue";
 
 function SavedVisits({username}: { username: string | null }) {
   const [pending, setPending] = useState<VisitCardInfo[]>([]);
@@ -42,6 +42,14 @@ function SavedVisits({username}: { username: string | null }) {
     };
 
     if (username != null) {
+      await saveSites(db, username, 1, [{
+        id: 1,
+        project: 1,
+        region: { id: 1, name: "La Ceiba", latitude: null, longitude: null },
+        name: "Finca El Naranjo",
+        address: "Aldea El Naranjo, La Ceiba",
+        description: "",
+      }]);
       const draft = await createDraft(db, username, {
         project_id: 1,
         site_id: 1,
@@ -75,10 +83,8 @@ function SavedVisits({username}: { username: string | null }) {
     queued.sort(byMostRecent);
     failed.sort(byMostRecent);
 
-    const [newPending, newFailed] = await Promise.all([
-      Promise.all(queued.map(toCardInfo)),
-      Promise.all(failed.map(toCardInfo)),
-    ]);
+    const newPending = queued.map(toCardInfo);
+    const newFailed = failed.map(toCardInfo);
 
     if (id !== queuedLoadId.current) return; // a newer load has started
     setPending(newPending);

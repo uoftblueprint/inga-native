@@ -4,12 +4,12 @@ import {QueuedVisitStatus} from "@/services/queue";
 
 const STATUS_DISPLAY: Record<
   QueuedVisitStatus,
-  { label: string | null; tone: "warning" | "error" | "success" }
+  { label: string | null; tone: "warning" | "error" | null}
 > = {
   queued: { label: "Saved on this phone", tone: "warning" },
   sending: { label: "Sending…", tone: "warning" },
   failed: { label: "Send failed", tone: "error" },
-  sent: { label: null, tone: "success" },
+  sent: { label: null, tone: null },
 };
 
 export type VisitCardInfo = {
@@ -18,6 +18,8 @@ export type VisitCardInfo = {
   status: QueuedVisitStatus;
   siteName: string;
   address: string;
+  regionName?: string | null;
+  villageName?: string | null;
   lastError?: string | null;
 };
 
@@ -37,7 +39,7 @@ export default function VisitCard(
       <View style={styles.headingContainer}>
         <Text style={styles.heading}>{visit.siteName}</Text>
         {status.label && (
-          <Text style={[styles.statusText, styles[status.tone]]}>
+          <Text style={[styles.statusText, status.tone ? styles[status.tone]: null]}>
             {status.label}
           </Text>
         )}
