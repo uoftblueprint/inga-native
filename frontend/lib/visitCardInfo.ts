@@ -2,7 +2,7 @@ import {compareDesc, parseISO} from "date-fns";
 import type { QueuedVisit } from "@/services/queue";
 import type { VisitCardInfo } from "@/components/VisitCard";
 import type { SiteWithVillage } from "@/services/catalogue";
-import {Site, Submission, SubmissionBody} from "@/types/form";
+import {Site, Submission} from "@/types/form";
 
 /** What enqueueDraft froze into display_snapshot when the visit was queued. */
 type DisplaySnapshot = {

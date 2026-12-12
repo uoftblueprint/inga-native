@@ -7,7 +7,6 @@ import SavedVisits from "@/components/SavedVisits";
 import { useRouter } from "expo-router";
 
 import { apiFetch, clearSession, getHealth } from "@/services/api";
-import Separator from "@/components/Separator";
 
 type ConnectionState = "loading" | "connected" | "error";
 
