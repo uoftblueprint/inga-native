@@ -60,9 +60,9 @@ function SavedVisits({username}: { username: string | null }) {
       await saveSupplyItems(db, username, [SEEDS, SAPLINGS])
       await enqueueDraft(db, username, draft.uuid);
       const all = await listQueuedVisits(db, username);
-      if (all.length % 3 === 1) await updateVisitStatus(db, username, draft.uuid, "sending");
-      if (all.length % 3 === 2) await updateVisitStatus(db, username, draft.uuid, "failed", "The server didn't respond.");
-      if (all.length % 3 === 0) await markVisitCreated(db, username, draft.uuid);
+      if (all.length % 4 === 1) await updateVisitStatus(db, username, draft.uuid, "sending");
+      if (all.length % 4 === 2) await updateVisitStatus(db, username, draft.uuid, "failed", "The server didn't respond.");
+      if (all.length % 4 === 0) await markVisitCreated(db, username, draft.uuid);
       await loadQueued();
     }
   }
