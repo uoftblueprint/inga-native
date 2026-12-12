@@ -10,7 +10,7 @@ import {SegmentedButton, Tab} from "@/components/SegmentedButton";
 import {getSite} from "@/services/sites";
 import {compareDesc, parseISO} from "date-fns";
 import {mergeCompleted, toCardInfo} from "@/lib/visitCardInfo";
-import type {Site, SubmissionBody} from "@/types/form";
+import type {Site, Submission, SubmissionBody} from "@/types/form";
 import {createDraft} from "@/services/drafts";
 import {saveSites, saveSupplyItems} from "@/services/catalogue";
 
@@ -113,7 +113,7 @@ function SavedVisits({username}: { username: string | null }) {
     const sentOnPhone = await listQueuedVisits(db, username, "sent");
 
     // Only on the server: skipped if the server can't be reached.
-    let submissions: SubmissionBody[] = [];
+    let submissions: Submission[] = [];
     const siteById = new Map<number, Site>();
     let serverFailed = false;
     try {

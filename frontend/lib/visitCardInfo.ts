@@ -2,7 +2,7 @@ import {compareDesc, parseISO} from "date-fns";
 import type { QueuedVisit } from "@/services/queue";
 import type { VisitCardInfo } from "@/components/VisitCard";
 import type { SiteWithVillage } from "@/services/catalogue";
-import {Site, SubmissionBody} from "@/types/form";
+import {Site, Submission, SubmissionBody} from "@/types/form";
 
 /** What enqueueDraft froze into display_snapshot when the visit was queued. */
 type DisplaySnapshot = {
@@ -39,7 +39,7 @@ export function toCardInfo(v: QueuedVisit): VisitCardInfo {
  */
 export function mergeCompleted(
   sentOnPhone: QueuedVisit[],
-  serverSubmissions: SubmissionBody[],
+  serverSubmissions: Submission[],
   siteById: Map<number, Site>,
 ): VisitCardInfo[] {
   const local = sentOnPhone.map(toCardInfo);

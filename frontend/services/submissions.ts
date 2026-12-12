@@ -1,6 +1,6 @@
 import { apiFetch } from "@/services/api";
 import { readJson } from "@/services/http";
-import type { SubmissionBody } from "@/types/form";
+import type {Submission, SubmissionBody} from "@/types/form";
 
 export async function postSubmission(body: SubmissionBody) {
   const response = await apiFetch("/api/submissions/", {
@@ -14,5 +14,5 @@ export async function getSubmissions() {
   const response: Response = await apiFetch("/api/submissions/", {
     method: "GET",
   });
-  return readJson<SubmissionBody[]>(response);
+  return readJson<Submission[]>(response);
 }

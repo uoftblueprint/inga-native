@@ -31,5 +31,9 @@ export type SubmissionBody = {
   site: number;
   uuid: string;
   metadata: Record<string, FieldValue>;
-  created_at: string,
+};
+
+/** A submission as the server returns it; the server sets created_at. */
+export type Submission = SubmissionBody & {
+  created_at: string;
 };
