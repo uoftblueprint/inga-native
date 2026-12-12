@@ -1,5 +1,5 @@
 /** @jest-environment node */
-jest.mock("expo-sqlite", () => ({})); // db.ts imports it; tests never use it
+// jest.mock("expo-sqlite", () => ({})); // db.ts imports it; tests never use it
 
 import fs from "fs";
 import os from "os";
@@ -8,21 +8,21 @@ import path from "path";
 import { loadSupplyItems, saveSupplyItems } from "@/services/catalogue";
 import { migrate } from "@/services/db";
 import {
-    addDraftPhoto,
-    createDraft,
-    listDrafts,
-    loadDraft,
-    saveDraft,
+  addDraftPhoto,
+  createDraft,
+  listDrafts,
+  loadDraft,
+  saveDraft,
 } from "@/services/drafts";
 import {
-    EnqueueError,
-    enqueueDraft,
-    listQueuedVisits,
-    loadQueuedVisit,
-    markPhotoRegistered,
-    markPhotoUploaded,
-    markVisitCreated,
-    updateVisitStatus,
+  EnqueueError,
+  enqueueDraft,
+  listQueuedVisits,
+  loadQueuedVisit,
+  markPhotoRegistered,
+  markPhotoUploaded,
+  markVisitCreated,
+  updateVisitStatus,
 } from "@/services/queue";
 import { openTestDb } from "./helpers/sqliteAdapter";
 
@@ -314,8 +314,16 @@ describe("pending and completed lists", () => {
   test("pending includes queued, sending and failed; completed is sent only", async () => {
     const db = await open();
     const a = await readyDraft(db, A);
-    const b = await createDraft(db, A, { project_id: 1, site_id: 10 });
-    const c = await createDraft(db, A, { project_id: 1, site_id: 10 });
+    const b = await createDraft(db, A, {
+      project_id: 1,
+      site_id: 10,
+      deliveries: [{ item: 1, quantity: 1 }],
+    });
+    const c = await createDraft(db, A, {
+      project_id: 1,
+      site_id: 10,
+      deliveries: [{ item: 1, quantity: 1 }],
+    });
     for (const d of [a, b, c]) await enqueueDraft(db, A, d.uuid);
 
     await updateVisitStatus(db, A, b.uuid, "failed", "no signal");
@@ -330,6 +338,41 @@ describe("pending and completed lists", () => {
 
     expect(pending.map((v) => v.uuid).sort()).toEqual([a.uuid, b.uuid].sort());
     expect(completed.map((v) => v.uuid)).toEqual([c.uuid]);
+  });
+
+  test("a late status update cannot undo a sent visit", async () => {
+    const db = await open();
+    const draft = await readyDraft(db, A);
+    await enqueueDraft(db, A, draft.uuid);
+    await markVisitCreated(db, A, draft.uuid); // no photos, so it becomes 'sent'
+
+    await expect(
+      updateVisitStatus(db, A, draft.uuid, "queued"),
+    ).rejects.toThrow();
+    expect((await loadQueuedVisit(db, A, draft.uuid))?.status).toBe("sent");
+  });
+
+  test("an empty draft and a repeated item are rejected", async () => {
+    const db = await open();
+    const draft = await readyDraft(db, A);
+
+    await saveDraft(db, A, draft.uuid, { project_id: 1, site_id: 10 });
+    await expect(enqueueDraft(db, A, draft.uuid)).rejects.toBeInstanceOf(
+      EnqueueError,
+    );
+
+    await saveDraft(db, A, draft.uuid, {
+      project_id: 1,
+      site_id: 10,
+      deliveries: [
+        { item: 1, quantity: 1 },
+        { item: 1, quantity: 2 },
+      ],
+    });
+    await expect(enqueueDraft(db, A, draft.uuid)).rejects.toBeInstanceOf(
+      EnqueueError,
+    );
+    expect(await loadDraft(db, A, draft.uuid)).not.toBeNull();
   });
 });
 

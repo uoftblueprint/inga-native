@@ -179,6 +179,25 @@ export async function enqueueDraft(
       }
     }
 
+    // The same item twice would be a 400 from the server
+    const seen = new Set<number>();
+    for (const d of deliveries) {
+      if (seen.has(d.item)) {
+        throw new EnqueueError(
+          "The same item appears in more than one delivery row",
+        );
+      }
+      seen.add(d.item);
+    }
+
+    // A visit with nothing in it would also be a 400
+    const hasAnswers = Object.values(data.metadata ?? {}).some(
+      (v) => v !== null && v !== undefined && String(v).trim() !== "",
+    );
+    if (deliveries.length === 0 && !hasAnswers && photos.length === 0) {
+      throw new EnqueueError("Add at least one delivery, answer or photo");
+    }
+
     // 3. Freeze the request body. Never edited after this point.
     const request: VisitRequest = {
       uuid: row.uuid,
@@ -338,7 +357,7 @@ export async function updateVisitStatus(
      SET status = ?, last_error = ?,
          attempts = attempts + CASE WHEN ? = 'sending' THEN 1 ELSE 0 END
         
-     WHERE worker_id = ? AND uuid = ?`,
+     WHERE worker_id = ? AND uuid = ? AND status != 'sent'`,
     [status, lastError, status, workerId, uuid],
   );
   if (result.changes === 0) throw new Error("Visit not found or already sent");
