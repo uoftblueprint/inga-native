@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { SUPPLY_ITEMS } from "@/mocks/supplies";
-import { apiFetch } from "@/services/api";
+import * as SecureStore from "expo-secure-store";
 import { loadSupplyItems, type SupplyItem } from "@/services/catalogue";
 import { getDb } from "@/services/db";
 import {
@@ -16,40 +15,38 @@ import type { LogSchema } from "@/types/form";
 export function useVisitDraft(
   projectId: number,
   siteId: number,
+  projectLoaded: boolean,
   liveSchema: LogSchema,
 ) {
-  // Numeric account ID from /api/accounts/me/, not the username.
   const [workerId, setWorkerId] = useState<number | null>(null);
+  const [workerLoaded, setWorkerLoaded] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [ready, setReady] = useState(false);
   const [values, setValues] = useState<Record<string, string | boolean | null>>({});
   const [deliveries, setDeliveries] = useState<DeliveryRow[]>([]);
   const [photos, setPhotos] = useState<DraftPhoto[]>([]);
-  const [catalogue, setCatalogue] = useState<SupplyItem[]>(SUPPLY_ITEMS);
+  const [catalogue, setCatalogue] = useState<SupplyItem[]>([]);
   const [banner, setBanner] = useState<string | null>(null);
   const saving = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
-    apiFetch("/api/accounts/me/")
-      .then((response) =>
-        response.ok
-          ? response.json()
-          : Promise.reject(new Error("Could not load worker identity.")),
-      )
-      .then((account: { id: number }) => {
-        if (cancelled) return;
-        if (!Number.isInteger(account.id)) {
-          setBanner("Could not load worker identity.");
-          setWorkerId(null);
-          return;
+    SecureStore.getItemAsync("worker_id")
+      .then((storedId) => {
+        if (!cancelled) {
+          const parsedId = storedId === null ? NaN : Number(storedId);
+          if (Number.isSafeInteger(parsedId) && parsedId > 0) {
+            setWorkerId(parsedId);
+          } else {
+            setBanner("Could not load worker identity. Please log in again.");
+          }
+          setWorkerLoaded(true);
         }
-        setWorkerId(account.id);
       })
       .catch(() => {
         if (!cancelled) {
-          setBanner("Could not load worker identity.");
-          setWorkerId(null);
+          setBanner("Could not load worker identity. Please log in again.");
+          setWorkerLoaded(true);
         }
       });
     return () => {
@@ -58,43 +55,54 @@ export function useVisitDraft(
   }, []);
 
   useEffect(() => {
-    if (!workerId) return;
+    if (!workerId || !projectLoaded) return;
     let cancelled = false;
+    setReady(false);
+    setDraft(null);
+    setBanner(null);
 
     async function restoreOrCreate() {
       try {
         const db = await getDb();
         const sqliteWorkerId = String(workerId);
         const liveItems = await loadSupplyItems(db, sqliteWorkerId);
+        const supplySnapshot = Object.fromEntries(
+          liveItems.map((item) => [
+            String(item.id),
+            {
+              name: item.name,
+              unit: item.unit,
+              quantity_kind: item.quantity_kind,
+            },
+          ]),
+        );
         const storedDraft =
           (await listDrafts(db, sqliteWorkerId)).find(
             (item) =>
               item.data.project_id === projectId &&
               item.data.site_id === siteId,
           ) ?? null;
-        const savedDraft: Draft | null = storedDraft
-          ? {
-              ...storedDraft,
-              data: storedDraft.data as DraftData,
-            }
-          : null;
-        const schema = savedDraft?.data.form_definition ?? liveSchema;
-        const snapshot = savedDraft?.data.supply_snapshot;
+        const initialData: DraftData = {
+          project_id: projectId,
+          site_id: siteId,
+          deliveries: [{ item: null, quantity: null }],
+          metadata: {},
+          form_definition: liveSchema,
+          supply_snapshot: supplySnapshot,
+        };
+        const storedOrCreated =
+          storedDraft ?? (await createDraft(db, sqliteWorkerId, initialData));
+        const savedDraft: Draft = {
+          ...storedOrCreated,
+          data: storedDraft
+            ? (storedOrCreated.data as DraftData)
+            : initialData,
+        };
+        const schema = savedDraft.data.form_definition ?? liveSchema;
 
         const itemMap = new Map<number, SupplyItem>();
-        for (const item of liveItems.length ? liveItems : SUPPLY_ITEMS) {
+        for (const item of liveItems) {
           itemMap.set(item.id, item);
-        }
-        if (snapshot) {
-          for (const [id, item] of Object.entries(snapshot)) {
-            itemMap.set(Number(id), {
-              id: Number(id),
-              name: item.name,
-              category: "saved",
-              unit: item.unit,
-              quantity_kind: item.quantity_kind,
-            });
-          }
         }
 
         if (cancelled) return;
@@ -116,30 +124,7 @@ export function useVisitDraft(
           })) ?? [{ item: null, quantity: "" }],
         );
 
-        if (savedDraft) {
-          setDraft(savedDraft);
-        } else {
-          const supplySnapshot = Object.fromEntries(
-            Array.from(itemMap.values()).map((item) => [
-              String(item.id),
-              {
-                name: item.name,
-                unit: item.unit,
-                quantity_kind: item.quantity_kind,
-              },
-            ]),
-          );
-          const initialData: DraftData = {
-            project_id: projectId,
-            site_id: siteId,
-            deliveries: [{ item: null, quantity: null }],
-            metadata: {},
-            form_definition: schema,
-            supply_snapshot: supplySnapshot,
-          };
-          const created = await createDraft(db, sqliteWorkerId, initialData);
-          if (!cancelled) setDraft({ ...created, data: initialData });
-        }
+        setDraft(savedDraft);
         if (!cancelled) setReady(true);
       } catch (error) {
         if (!cancelled) {
@@ -152,7 +137,7 @@ export function useVisitDraft(
     return () => {
       cancelled = true;
     };
-  }, [workerId, projectId, siteId, liveSchema]);
+  }, [workerId, projectId, siteId, projectLoaded, liveSchema]);
 
   useEffect(() => {
     if (!ready || !draft || !workerId) return;
@@ -251,6 +236,7 @@ export function useVisitDraft(
 
   return {
     workerId,
+    workerLoaded,
     draft,
     ready,
     values,

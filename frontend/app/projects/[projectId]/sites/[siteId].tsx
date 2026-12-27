@@ -20,10 +20,8 @@ import { useProject } from "@/hooks/useForm";
 import { useVisitDraft } from "@/hooks/useVisitDraft";
 import { buildPayload } from "@/lib/buildPayload";
 import { validateDeliveries } from "@/lib/deliveries";
-import { isUuidConflict, parseErrors } from "@/lib/parseErrors";
 import { queueVisit } from "@/lib/queueVisit";
 import { getDb } from "@/services/db";
-import { postSubmission } from "@/services/submissions";
 
 export default function LogFormScreen() {
   const { projectId, siteId } = useLocalSearchParams<{
@@ -35,6 +33,7 @@ export default function LogFormScreen() {
   const visit = useVisitDraft(
     Number(projectId),
     Number(siteId),
+    !project.isPending && !!project.data,
     project.data?.log_schema ?? {},
   );
 
@@ -69,19 +68,7 @@ export default function LogFormScreen() {
       visit.catalogue,
       visit.deliveries,
     );
-    const formSchema = Object.fromEntries(
-      Object.entries(visit.schema).filter(
-        ([key]) => key.trim().toLowerCase() !== "additional notes",
-      ),
-    );
-    const { metadata, invalid } = buildPayload(formSchema, visit.values);
-
-    const hasNotes = Object.keys(formSchema).some(
-      (key) => key.trim().toLowerCase() === "notes",
-    );
-    if (!hasNotes && typeof visit.values.Notes === "string" && visit.values.Notes.trim()) {
-      metadata.Notes = visit.values.Notes.trim();
-    }
+    const { metadata, invalid } = buildPayload(visit.schema, visit.values);
 
     setDeliveryErrors(nextDeliveryErrors);
     setErrors(invalid);
@@ -120,23 +107,6 @@ export default function LogFormScreen() {
         formDefinition: visit.schema,
         displaySnapshot,
       });
-
-      try {
-        await postSubmission({
-          site: Number(siteId),
-          metadata,
-          uuid: visit.draft.uuid,
-        });
-      } catch (error) {
-        if (!isUuidConflict(error)) {
-          const parsed = parseErrors(error, formSchema);
-          setErrors((current) => ({ ...current, ...parsed.fieldErrors }));
-          visit.setBanner(
-            parsed.general ??
-              "Saved to the queue. It will be sent when connection is available.",
-          );
-        }
-      }
       setDone(true);
     } catch (error) {
       visit.setBanner(
@@ -150,7 +120,11 @@ export default function LogFormScreen() {
     }
   }
 
-  if (project.isPending || !visit.ready) {
+  if (
+    project.isPending ||
+    !visit.workerLoaded ||
+    (visit.workerId !== null && !visit.ready && !visit.banner)
+  ) {
     return (
       <View style={styles.center}>
         <ActivityIndicator />
@@ -162,6 +136,14 @@ export default function LogFormScreen() {
       <View style={styles.center}>
         <Text>Project not found.</Text>
         <Button title="Retry" onPress={project.refetch} />
+      </View>
+    );
+  }
+  if (!visit.workerId || !visit.ready) {
+    return (
+      <View style={styles.center}>
+        <Text>{visit.banner ?? "Could not open the visit."}</Text>
+        <Button title="Back to Projects" onPress={() => router.replace("/projects")} />
       </View>
     );
   }

@@ -11,14 +11,11 @@ type Props = {
 };
 
 export function ProgrammeFields({ schema, values, errors, onChange }: Props) {
-  const notesKey = Object.keys(schema).find((key) => {
-    const normalized = key.trim().toLowerCase();
-    return normalized === "notes";
-  });
-  const fields = Object.entries(schema).filter(([key]) => {
-    const normalized = key.trim().toLowerCase();
-    return normalized !== "notes" && normalized !== "additional notes";
-  });
+  const entries = Object.entries(schema);
+  const fields = [
+    ...entries.filter(([key]) => key.trim().toLowerCase() !== "notes"),
+    ...entries.filter(([key]) => key.trim().toLowerCase() === "notes"),
+  ];
 
   return (
     <View style={styles.container}>
@@ -33,22 +30,6 @@ export function ProgrammeFields({ schema, values, errors, onChange }: Props) {
           onChange={(value) => onChange(key, value)}
         />
       ))}
-      {notesKey ? (
-        <SchemaField
-          label={notesKey}
-          type="text"
-          value={(values[notesKey] as string) ?? ""}
-          error={errors[notesKey]}
-          onChange={(value) => onChange(notesKey, value)}
-        />
-      ) : (
-        <SchemaField
-          label="Notes"
-          type="text"
-          value={(values.Notes as string) ?? ""}
-          onChange={(value) => onChange("Notes", value)}
-        />
-      )}
     </View>
   );
 }
