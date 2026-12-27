@@ -47,8 +47,22 @@ export default function LoginScreen() {
       }
 
       const data = await response.json();
+      const accountResponse = await fetch(`${API_URL}/api/accounts/me/`, {
+        headers: { Authorization: `Bearer ${data.access}` },
+      });
+      if (!accountResponse.ok) {
+        setError("Could not load worker identity. Please try again.");
+        return;
+      }
+      const account: { id: number } = await accountResponse.json();
+      if (!Number.isSafeInteger(account.id) || account.id <= 0) {
+        setError("Could not load worker identity. Please try again.");
+        return;
+      }
+
       await SecureStore.setItemAsync("access", data.access);
       await SecureStore.setItemAsync("refresh", data.refresh);
+      await SecureStore.setItemAsync("worker_id", String(account.id));
 
       router.replace("/");
     } catch {

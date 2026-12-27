@@ -1,21 +1,27 @@
 import { useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   Button,
   KeyboardAvoidingView,
   Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import * as Crypto from "expo-crypto";
+
+import { DeliveryEditor } from "@/components/DeliveryEditor";
+import { ProgrammeFields } from "@/components/ProgrammeFields";
+import { SavedDraftPhotos } from "@/components/SavedDraftPhotos";
 import { useProject } from "@/hooks/useForm";
-import { SchemaField } from "@/components/SchemaField";
+import { useVisitDraft } from "@/hooks/useVisitDraft";
 import { buildPayload } from "@/lib/buildPayload";
-import { isUuidConflict, parseErrors } from "@/lib/parseErrors";
-import { postSubmission } from "@/services/submissions";
+import { validateDeliveries } from "@/lib/deliveries";
+import { queueVisit } from "@/lib/queueVisit";
+import { getDb } from "@/services/db";
 
 export default function LogFormScreen() {
   const { projectId, siteId } = useLocalSearchParams<{
@@ -24,23 +30,107 @@ export default function LogFormScreen() {
   }>();
   const router = useRouter();
   const project = useProject(Number(projectId));
+  const visit = useVisitDraft(
+    Number(projectId),
+    Number(siteId),
+    !project.isPending && !!project.data,
+    project.data?.log_schema ?? {},
+  );
 
-  const [uuid, setUuid] = useState(() => Crypto.randomUUID());
-  const [values, setValues] = useState<Record<string, string | boolean>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [banner, setBanner] = useState<string | null>(null);
+  const [deliveryErrors, setDeliveryErrors] = useState<Record<number, string>>({});
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
   const inFlight = useRef(false);
 
-  if (project.isPending) {
+  function confirmDiscard() {
+    if (!visit.draft || !visit.workerId) return;
+    Alert.alert(
+      "Discard unfinished visit?",
+      "This unfinished visit will be removed.",
+      [
+        { text: "Keep editing", style: "cancel" },
+        {
+          text: "Discard",
+          style: "destructive",
+          onPress: async () => {
+            if (await visit.discard()) router.back();
+          },
+        },
+      ],
+    );
+  }
+
+  async function handleSubmit() {
+    if (inFlight.current || !visit.draft || !visit.workerId) return;
+
+    const { errors: nextDeliveryErrors, payload } = validateDeliveries(
+      visit.catalogue,
+      visit.deliveries,
+    );
+    const { metadata, invalid } = buildPayload(visit.schema, visit.values);
+
+    setDeliveryErrors(nextDeliveryErrors);
+    setErrors(invalid);
+    if (Object.keys(nextDeliveryErrors).length || Object.keys(invalid).length) return;
+    if (!payload.length && !Object.keys(metadata).length && !visit.photos.length) {
+      visit.setBanner("Add a delivery, answer or photo before submitting.");
+      return;
+    }
+
+    inFlight.current = true;
+    setSubmitting(true);
+    visit.setBanner(null);
+    try {
+      await visit.saveSnapshot(payload, metadata);
+
+      const db = await getDb();
+      const displaySnapshot = Object.fromEntries(
+        visit.catalogue.map((item) => [
+          String(item.id),
+          {
+            name: item.name,
+            unit: item.unit,
+            quantity_kind: item.quantity_kind,
+          },
+        ]),
+      );
+      await queueVisit(db, {
+        workerId: String(visit.workerId),
+        projectId: Number(projectId),
+        siteId: Number(siteId),
+        uuid: visit.draft.uuid,
+        recordedAt: visit.draft.recorded_at,
+        deliveries: payload,
+        metadata,
+        photos: visit.photos,
+        formDefinition: visit.schema,
+        displaySnapshot,
+      });
+      setDone(true);
+    } catch (error) {
+      visit.setBanner(
+        error instanceof Error
+          ? error.message
+          : "Could not save the visit to the queue.",
+      );
+    } finally {
+      setSubmitting(false);
+      inFlight.current = false;
+    }
+  }
+
+  if (
+    project.isPending ||
+    !visit.workerLoaded ||
+    (visit.workerId !== null && !visit.ready && !visit.banner)
+  ) {
     return (
       <View style={styles.center}>
         <ActivityIndicator />
       </View>
     );
   }
-
   if (project.isError || !project.data) {
     return (
       <View style={styles.center}>
@@ -49,52 +139,19 @@ export default function LogFormScreen() {
       </View>
     );
   }
-
-  const schema = project.data.log_schema;
-
-  function handleSubmit() {
-    if (inFlight.current) return;
-
-    // numbers converted, blanks omitted
-    const { metadata, invalid } = buildPayload(schema, values);
-    if (Object.keys(invalid).length) {
-      setErrors(invalid);
-      return;
-    }
-
-    inFlight.current = true;
-    setSubmitting(true);
-    setBanner(null);
-
-    const finish = () => {
-      setDone(true);
-      setValues({});
-      setErrors({});
-      setUuid(Crypto.randomUUID());
-    };
-
-    postSubmission({ site: Number(siteId), uuid, metadata })
-      .then(finish)
-      .catch((err) => {
-        if (isUuidConflict(err)) return finish();
-        const { fieldErrors, general } = parseErrors(err, schema);
-        setErrors(fieldErrors);
-        setBanner(general);
-      })
-      .finally(() => {
-        setSubmitting(false);
-        inFlight.current = false;
-      });
+  if (!visit.workerId || !visit.ready) {
+    return (
+      <View style={styles.center}>
+        <Text>{visit.banner ?? "Could not open the visit."}</Text>
+        <Button title="Back to Projects" onPress={() => router.replace("/projects")} />
+      </View>
+    );
   }
-
   if (done) {
     return (
       <View style={styles.center}>
-        <Text>Log submitted.</Text>
-        <Button
-          title="Back to Projects"
-          onPress={() => router.replace("/projects")}
-        />
+        <Text>Visit queued.</Text>
+        <Button title="Back to Projects" onPress={() => router.replace("/projects")} />
       </View>
     );
   }
@@ -108,27 +165,38 @@ export default function LogFormScreen() {
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.content}
       >
-        {!!banner && <Text>{banner}</Text>}
+        {!!visit.banner && <Text style={styles.banner}>{visit.banner}</Text>}
+        <Button title="Back to Projects" onPress={() => router.replace("/projects")} />
 
-        {Object.entries(schema).map(([key, type]) => (
-          <SchemaField
-            key={key}
-            label={key}
-            type={type}
-            value={values[key] ?? (type === "boolean" ? false : "")}
-            error={errors[key]}
-            onChange={(v) => {
-              setValues((s) => ({ ...s, [key]: v }));
-              setErrors((e) => ({ ...e, [key]: "" }));
-            }}
-          />
-        ))}
+        <DeliveryEditor
+          deliveries={visit.deliveries}
+          catalogue={visit.catalogue}
+          errors={deliveryErrors}
+          onAdd={visit.addDelivery}
+          onRemove={visit.removeDelivery}
+          onChange={visit.changeDelivery}
+        />
+
+        <ProgrammeFields
+          schema={visit.schema}
+          values={visit.values}
+          errors={errors}
+          onChange={(key, value) => {
+            visit.setValues((current) => ({ ...current, [key]: value }));
+            setErrors((current) => ({ ...current, [key]: "" }));
+          }}
+        />
+
+        <SavedDraftPhotos photos={visit.photos} />
 
         <Button
-          title={submitting ? "Submitting…" : "Submit"}
+          title={submitting ? "Submitting..." : "Submit"}
           onPress={handleSubmit}
           disabled={submitting}
         />
+        <Pressable onPress={confirmDiscard} style={styles.discard}>
+          <Text style={styles.discardText}>Discard draft</Text>
+        </Pressable>
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -136,6 +204,15 @@ export default function LogFormScreen() {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  content: { flexGrow: 1, justifyContent: "center", alignItems: "center" },
-  center: { flex: 1, justifyContent: "center", alignItems: "center" },
+  content: {
+    flexGrow: 1,
+    alignItems: "center",
+    paddingVertical: 16,
+    paddingBottom: 40,
+    gap: 8,
+  },
+  center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },
+  banner: { color: "#8b1e1e", textAlign: "center", paddingHorizontal: 16 },
+  discard: { padding: 12 },
+  discardText: { color: "#8b1e1e", fontWeight: "600" },
 });
